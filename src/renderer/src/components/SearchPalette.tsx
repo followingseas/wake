@@ -59,7 +59,9 @@ export function SearchPalette({
   const [opener] = useState(() => document.activeElement)
   useEffect(
     () => () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+      if (!(opener instanceof HTMLElement) || !opener.isConnected) return
+      // 그 컨트롤이 스크롤해 지나간 자리에 있으면, 그냥 포커스할 때 대화가 거기까지 되돌아간다
+      opener.focus({ preventScroll: true })
     },
     [opener]
   )
