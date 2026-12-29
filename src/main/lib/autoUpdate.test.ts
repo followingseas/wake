@@ -2,7 +2,7 @@ import { EventEmitter } from 'events'
 import type { BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadUpdate, initAutoUpdate } from './autoUpdate'
+import { downloadUpdate, initAutoUpdate, isNewer } from './autoUpdate'
 
 vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.9.0' } }))
 
@@ -137,5 +137,73 @@ describe('downloadUpdate', () => {
     updater.downloadUpdate.mockImplementation(() => Promise.reject(new Error('cancelled')))
 
     await expect(downloadUpdate()).rejects.toThrow('cancelled')
+  })
+})
+
+describe('isNewer', () => {
+  it('각 자리를 숫자로 비교한다', () => {
+    expect(isNewer('0.11.0', '0.9.9')).toBe(true)
+    expect(isNewer('0.9.9', '0.11.0')).toBe(false)
+    expect(isNewer('1.0.0', '1.0.0')).toBe(false)
+  })
+
+  it('v 접두사와 생략된 자리를 받아들인다', () => {
+    expect(isNewer('v1.2.0', '1.2')).toBe(false)
+    expect(isNewer('v1.2.1', '1.2')).toBe(true)
+  })
+
+  // 거꾸로 보면 프리릴리스에서 확인할 때 정식 릴리스가 나와 있어도 최신 버전이라고 답한다
+  it('정식 릴리스는 같은 버전의 프리릴리스보다 높다', () => {
+    expect(isNewer('1.0.0', '1.0.0-beta.1')).toBe(true)
+    expect(isNewer('1.0.0-beta.1', '1.0.0')).toBe(false)
+  })
+
+  it('프리릴리스라도 앞자리가 높으면 새 버전이다', () => {
+    expect(isNewer('1.0.1-beta.1', '1.0.0')).toBe(true)
+    expect(isNewer('1.0.0', '1.0.1-beta.1')).toBe(false)
+  })
+
+  // https://semver.org/#spec-item-11 이 드는 순서 그대로다
+  it('프리릴리스끼리는 semver 순서를 따른다', () => {
+    const ascending = [
+      '1.0.0-alpha',
+      '1.0.0-alpha.1',
+      '1.0.0-alpha.beta',
+      '1.0.0-beta',
+      '1.0.0-beta.2',
+      '1.0.0-beta.11',
+      '1.0.0-rc.1',
+      '1.0.0'
+    ]
+    ascending.forEach((version, i) => {
+      ascending.forEach((other, j) => {
+        expect(isNewer(version, other), `${version} > ${other}`).toBe(i > j)
+      })
+    })
+  })
+
+  // 2^53 을 넘으면 Number 로는 이웃한 값이 같아진다
+  it('큰 숫자도 정확히 비교한다', () => {
+    expect(isNewer('1.0.0-9007199254740993', '1.0.0-9007199254740992')).toBe(true)
+    expect(isNewer('1.0.0-9007199254740992', '1.0.0-9007199254740993')).toBe(false)
+    expect(isNewer('1.0.0-9007199254740993.2', '1.0.0-9007199254740992.1')).toBe(true)
+    expect(isNewer('1.0.0-10000000000000000', '1.0.0-9999999999999999')).toBe(true)
+    expect(isNewer('1.9007199254740993.0', '1.9007199254740992.0')).toBe(true)
+    expect(isNewer('1.9007199254740992.0', '1.9007199254740993.0')).toBe(false)
+  })
+
+  it('숫자 앞의 0은 크기에 영향을 주지 않는다', () => {
+    expect(isNewer('1.0.0-beta.002', '1.0.0-beta.10')).toBe(false)
+    expect(isNewer('1.0.0-beta.010', '1.0.0-beta.2')).toBe(true)
+    expect(isNewer('1.0.0-beta.01', '1.0.0-beta.1')).toBe(false)
+    expect(isNewer('1.0.0-beta.1', '1.0.0-beta.01')).toBe(false)
+    expect(isNewer('1.0.0-beta.01.2', '1.0.0-beta.1.1')).toBe(true)
+    expect(isNewer('1.02.0', '1.2.0')).toBe(false)
+  })
+
+  it('빌드 메타데이터는 순서에 영향을 주지 않는다', () => {
+    expect(isNewer('1.0.0+build.2', '1.0.0+build.1')).toBe(false)
+    expect(isNewer('1.0.0+build-1', '1.0.0')).toBe(false)
+    expect(isNewer('1.0.0', '1.0.0-rc.1+build.9')).toBe(true)
   })
 })

@@ -4,21 +4,55 @@ import type { UpdateEvent, UpdateInfo } from '../../shared/types'
 
 const RELEASES_PAGE = 'https://github.com/followingseas/wake/releases/latest'
 
-function parseVersion(version: string): number[] {
-  return version
-    .replace(/^v/, '')
-    .split('.')
-    .map((part) => Number.parseInt(part, 10) || 0)
+interface ParsedVersion {
+  core: bigint[]
+  /** 정식 릴리스면 비어 있다 */
+  prerelease: string[]
+}
+
+function parseVersion(version: string): ParsedVersion {
+  // 빌드 메타데이터(+…)는 순서에 영향을 주지 않으므로 버린다
+  const [body] = version.replace(/^v/, '').split('+')
+  const dash = body.indexOf('-')
+  const core = dash === -1 ? body : body.slice(0, dash)
+  return {
+    // semver 는 숫자의 크기를 제한하지 않는다. Number 로 바꾸면 2^53 을 넘는 값이 뭉개진다
+    core: core.split('.').map((part) => BigInt(/^\s*\d+/.exec(part)?.[0] ?? 0)),
+    prerelease: dash === -1 ? [] : body.slice(dash + 1).split('.')
+  }
+}
+
+/** 양수면 a 가 높다. 규칙은 https://semver.org/#spec-item-11 을 따른다 */
+function comparePrerelease(a: string[], b: string[]): number {
+  // 정식 릴리스는 같은 버전의 어떤 프리릴리스보다도 높다
+  if (a.length === 0 || b.length === 0) return b.length - a.length
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    if (a[i] === b[i]) continue
+    const aNumeric = /^\d+$/.test(a[i])
+    const bNumeric = /^\d+$/.test(b[i])
+    if (aNumeric && bNumeric) {
+      const x = BigInt(a[i])
+      const y = BigInt(b[i])
+      // 앞의 0만 다르면 같은 값이다
+      if (x === y) continue
+      return x < y ? -1 : 1
+    }
+    // 숫자 조각은 문자 조각보다 낮다
+    if (aNumeric !== bNumeric) return aNumeric ? -1 : 1
+    return a[i] < b[i] ? -1 : 1
+  }
+  return a.length - b.length
 }
 
 export function isNewer(latest: string, current: string): boolean {
   const a = parseVersion(latest)
   const b = parseVersion(current)
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const diff = (a[i] ?? 0) - (b[i] ?? 0)
-    if (diff !== 0) return diff > 0
+  for (let i = 0; i < Math.max(a.core.length, b.core.length); i += 1) {
+    const x = a.core[i] ?? 0n
+    const y = b.core[i] ?? 0n
+    if (x !== y) return x > y
   }
-  return false
+  return comparePrerelease(a.prerelease, b.prerelease) > 0
 }
 
 /** app.isPackaged 만 본다 — 서명이 없으면 설치 단계에서 error 이벤트로 드러난다. dev 는 legacy 확인(updater.ts) */
