@@ -2,7 +2,7 @@ import { EventEmitter } from 'events'
 import type { BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadUpdate, initAutoUpdate, isNewer } from './autoUpdate'
+import { checkViaAutoUpdater, downloadUpdate, initAutoUpdate, isNewer } from './autoUpdate'
 
 vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.9.0' } }))
 
@@ -13,6 +13,7 @@ vi.mock('electron-updater', async () => {
     autoInstallOnAppQuit: true,
     // 회귀 방지용 — 진행률이 이 값으로 되돌아가면 아래 버전 테스트가 깨진다
     currentVersion: { version: '0.9.0' },
+    checkForUpdates: vi.fn(),
     // 실제 downloadUpdate 는 Promise<string[]> 를 돌려주고 실패하면 거부한다
     downloadUpdate: vi.fn(() => Promise.resolve([])),
     quitAndInstall: vi.fn()
@@ -36,6 +37,7 @@ function fakeWindow(destroyed = false): { window: BrowserWindow; sent: unknown[]
 
 const updater = autoUpdater as unknown as EventEmitter & {
   autoDownload: boolean
+  checkForUpdates: ReturnType<typeof vi.fn>
   downloadUpdate: ReturnType<typeof vi.fn>
 }
 
@@ -44,6 +46,7 @@ beforeEach(() => {
   updater.autoDownload = true
   vi.clearAllMocks()
   updater.downloadUpdate.mockImplementation(() => Promise.resolve([]))
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
 describe('initAutoUpdate', () => {
@@ -121,6 +124,50 @@ describe('initAutoUpdate', () => {
 
     expect(first.sent).toEqual([])
     expect(second.sent).toEqual([{ type: 'available', version: '0.9.1' }])
+  })
+})
+
+describe('checkViaAutoUpdater', () => {
+  it('새 버전이 있으면 알린다', async () => {
+    updater.checkForUpdates.mockResolvedValue({ updateInfo: { version: '0.9.1' } })
+
+    const info = await checkViaAutoUpdater()
+
+    expect(info).toMatchObject({ latestVersion: '0.9.1', hasUpdate: true, auto: true })
+    expect(info?.error).toBeUndefined()
+  })
+
+  // 오류 문구는 electron-updater 6.8.9 의 GitHubProvider 가 내는 모양이다
+  it.each([
+    ['오프라인', 'net::ERR_INTERNET_DISCONNECTED', 'network'],
+    [
+      '최신 태그를 찾는 중에 끊김',
+      'Cannot parse releases feed: Error: Unable to find latest version on GitHub (…): Error: net::ERR_CONNECTION_RESET,\nXML:\n<feed/>',
+      'network'
+    ],
+    ['시간 초과', 'net::ERR_TIMED_OUT', 'network'],
+    [
+      '릴리스 노트에 오류 이름이 든 피드의 403',
+      'Cannot parse releases feed: Error: Unable to find latest version on GitHub (…): HttpError: 403,\nXML:\n<content>net::ERR_FAILED</content>',
+      'server'
+    ],
+    ['GitHub 403', '403 Forbidden\n"method: GET url: https://github.com/…"', 'server'],
+    [
+      '피드 404',
+      'Cannot find latest-mac.yml in the latest release artifacts (…): HttpError: 404 Not Found',
+      'server'
+    ],
+    ['깨진 피드', 'Cannot parse update info from latest-mac.yml in the latest release', 'server']
+  ])('%s 은 최신 버전으로 보이지 않는다', async (_name, message, error) => {
+    updater.checkForUpdates.mockRejectedValue(new Error(message))
+
+    expect(await checkViaAutoUpdater()).toMatchObject({ latestVersion: null, error })
+  })
+
+  it('자동 업데이트를 못 쓰는 설치 방식이면 null 을 돌려준다', async () => {
+    updater.checkForUpdates.mockResolvedValue(null)
+
+    expect(await checkViaAutoUpdater()).toBeNull()
   })
 })
 

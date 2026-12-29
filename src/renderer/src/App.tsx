@@ -186,7 +186,8 @@ export default function App(): ReactElement {
       }
       if (info.settings.checkUpdatesOnLaunch) {
         window.api.checkForUpdate().then((updateInfo: UpdateInfo) => {
-          // auto 모드는 이벤트가 배너를 그리므로 링크 배너는 legacy(dev) 경로에서만 띄운다
+          // auto 모드는 이벤트가 배너를 그리므로 링크 배너는 자동 업데이트를 못 쓰는 환경에서만 띄운다.
+          // 사용자가 요청한 확인이 아니므로 실패(updateInfo.error)는 알리지 않는다
           if (updateInfo.hasUpdate && !updateInfo.auto && updateInfo.latestVersion) {
             applyUpdate({ mode: 'link', version: updateInfo.latestVersion, url: updateInfo.url })
           }

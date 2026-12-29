@@ -172,13 +172,23 @@ export interface SettingsInfo {
   terminals: TerminalOption[]
 }
 
+/**
+ * 업데이트를 확인하지 못한 이유.
+ * - network: 서버에 닿지 못했다(오프라인, 시간 초과)
+ * - server: 서버는 답했지만 최신 버전을 알 수 없다(403, 404, 깨진 피드)
+ */
+export type UpdateCheckError = 'network' | 'server'
+
 export interface UpdateInfo {
   currentVersion: string
+  /** 확인하지 못했으면 null 이고 error 에 이유가 있다 */
   latestVersion: string | null
   hasUpdate: boolean
   url: string
   /** true면 앱 안에서 받아 설치한다(다운로드 시작은 사용자 승인). false면 릴리스 페이지로 안내한다 */
   auto: boolean
+  /** 있으면 확인에 실패한 것이다. hasUpdate 가 false 여도 최신 버전이라는 뜻이 아니다 */
+  error?: UpdateCheckError
 }
 
 export type UpdateEvent =

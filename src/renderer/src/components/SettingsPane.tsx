@@ -83,6 +83,8 @@ type UpdateState =
   | { phase: 'checking' }
   | { phase: 'done'; info: UpdateInfo }
   | { phase: 'failed' }
+  /** 서버가 최신 버전을 알려주지 못했다. 네트워크를 고쳐도 풀리지 않으므로 직접 확인할 길을 준다 */
+  | { phase: 'unavailable'; url: string }
 
 const SECTIONS = ['general', 'terminal', 'viewer'] as const
 type SectionId = (typeof SECTIONS)[number]
@@ -124,7 +126,8 @@ export function SettingsPane({ focusRef, onClose }: Props): ReactElement {
     try {
       const info = await window.api.checkForUpdate(true)
       setVersion(info.currentVersion)
-      if (info.latestVersion === null) setUpdateState({ phase: 'failed' })
+      if (info.error === 'server') setUpdateState({ phase: 'unavailable', url: info.url })
+      else if (info.error) setUpdateState({ phase: 'failed' })
       else setUpdateState({ phase: 'done', info })
     } catch {
       setUpdateState({ phase: 'failed' })
@@ -196,6 +199,19 @@ export function SettingsPane({ focusRef, onClose }: Props): ReactElement {
                   )}
                   {updateState.phase === 'failed' && (
                     <span className="settings-update__status">{t('settings.checkFailed')}</span>
+                  )}
+                  {updateState.phase === 'unavailable' && (
+                    <>
+                      <span className="settings-update__status">
+                        {t('settings.checkUnavailable')}
+                      </span>
+                      <button
+                        className="settings-update__link"
+                        onClick={() => window.api.openExternal(updateState.url)}
+                      >
+                        {t('settings.openReleases')}
+                      </button>
+                    </>
                   )}
                   <button
                     className="btn"

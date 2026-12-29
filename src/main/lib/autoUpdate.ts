@@ -1,6 +1,6 @@
 import { app, type BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { UpdateEvent, UpdateInfo } from '../../shared/types'
+import type { UpdateCheckError, UpdateEvent, UpdateInfo } from '../../shared/types'
 
 const RELEASES_PAGE = 'https://github.com/followingseas/wake/releases/latest'
 
@@ -93,22 +93,37 @@ export function initAutoUpdate(window: BrowserWindow): void {
   })
 }
 
-export async function checkViaAutoUpdater(): Promise<UpdateInfo> {
+function checkErrorReason(error: unknown): UpdateCheckError {
+  const message = error instanceof Error ? error.message : String(error)
+  // electron-updater 는 원래 오류를 새 오류의 메시지에 넣어 다시 던지기도 해서 앞부분만 봐서는 모른다.
+  // 뒤에 붙는 피드 원문에는 릴리스 노트가 들어 있으므로 보지 않는다
+  return message.split('\nXML:')[0].includes('net::ERR_') ? 'network' : 'server'
+}
+
+/** 이 설치 방식에서 자동 업데이트를 쓸 수 없으면 null (AppImage 를 풀어서 실행한 경우 등) */
+export async function checkViaAutoUpdater(): Promise<UpdateInfo | null> {
   const currentVersion = app.getVersion()
   try {
     const result = await autoUpdater.checkForUpdates()
-    const latestVersion = result?.updateInfo.version ?? null
+    if (result === null) return null
+    const latestVersion = result.updateInfo.version
     return {
       currentVersion,
       latestVersion,
-      hasUpdate: latestVersion !== null && isNewer(latestVersion, currentVersion),
+      hasUpdate: isNewer(latestVersion, currentVersion),
       url: RELEASES_PAGE,
       auto: true
     }
   } catch (error) {
-    // 확인 실패와 "최신입니다"가 구분되지 않는다. 최소한 흔적은 남긴다
     console.error('[update] 업데이트 확인 실패', error)
-    return { currentVersion, latestVersion: null, hasUpdate: false, url: RELEASES_PAGE, auto: true }
+    return {
+      currentVersion,
+      latestVersion: null,
+      hasUpdate: false,
+      url: RELEASES_PAGE,
+      auto: true,
+      error: checkErrorReason(error)
+    }
   }
 }
 

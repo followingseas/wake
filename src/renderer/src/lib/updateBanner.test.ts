@@ -76,7 +76,7 @@ describe('nextBanner', () => {
     expect(nextBanner(dismissed, { type: 'ready', version: '0.9.1' })).toEqual(dismissed)
   })
 
-  // legacy 링크 배너가 뜬 환경에는 이벤트 리스너 자체가 없다. 그래도 규약을 코드로 못박아 둔다
+  // 링크 배너가 뜬 환경에서는 이벤트가 오지 않는다. 그래도 규약을 코드로 못박아 둔다
   it('링크 배너는 이벤트가 덮어쓰지 않는다', () => {
     expect(nextBanner(link, { type: 'available', version: '0.9.2' })).toEqual(link)
     expect(nextBanner(link, { type: 'error', message: 'x' })).toEqual(link)

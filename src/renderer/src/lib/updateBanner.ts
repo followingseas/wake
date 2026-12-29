@@ -1,7 +1,7 @@
 import type { UpdateEvent } from '../../../shared/types'
 
 export type UpdateBannerState =
-  /** app.isPackaged 가 false 라 자동 업데이트를 못 쓴다 — 릴리스 페이지로 보낸다 */
+  /** 자동 업데이트를 못 쓰는 환경이다(개발 모드, 풀어서 실행한 AppImage 등) — 릴리스 페이지로 보낸다 */
   | { mode: 'link'; version: string; url: string }
   /** 새 버전을 찾았고 사용자의 다운로드 승인을 기다린다 */
   | { mode: 'available'; version: string }
@@ -26,7 +26,7 @@ export function nextBanner(
 ): UpdateBannerState | null {
   // 닫기는 "이번 실행에서는 그만" 이라는 뜻이다. 진행률이 계속 오므로 지키지 않으면 되살아난다
   if (prev?.mode === 'dismissed') return prev
-  // 링크 배너가 뜬 환경에는 이벤트 리스너가 없다. 두 채널은 공존하지 않는다
+  // 링크 배너가 뜬 환경에서는 자동 업데이트 이벤트가 오지 않는다. 두 채널은 공존하지 않는다
   if (prev?.mode === 'link') return prev
 
   switch (event.type) {
