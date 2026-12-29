@@ -346,18 +346,28 @@ describe('저장한 파일', () => {
     expect(String(temporary).split('.')).toContain(String(process.pid))
   })
 
+  it('다른 앱이 쓰고 있는 임시 파일은 건드리지 않는다', () => {
+    const other = `settings.json.${process.pid + 1}.tmp`
+    writeFileSync(join(userData.path, other), '{"lang')
+
+    saveSettings({ language: 'ko' })
+
+    expect(otherFiles()).toEqual([other])
+    expect(readFileSync(join(userData.path, other), 'utf8')).toBe('{"lang')
+  })
+
   // 664 는 흔한 umask(022)에 깎이는 권한이다
-  it.skipIf(process.platform === 'win32').each([0o600, 0o664])(
-    '파일 권한을 그대로 잇는다 (%o)',
-    (mode) => {
-      writeRaw({ terminal: 'iterm' })
-      chmodSync(settingsFile(), mode)
+  it.skipIf(process.platform === 'win32').each([
+    ['600', 0o600],
+    ['664', 0o664]
+  ])('파일 권한을 그대로 잇는다 (%s)', (_, mode) => {
+    writeRaw({ terminal: 'iterm' })
+    chmodSync(settingsFile(), mode)
 
-      saveSettings({ language: 'ko' })
+    saveSettings({ language: 'ko' })
 
-      expect(statSync(settingsFile()).mode & 0o777).toBe(mode)
-    }
-  )
+    expect(statSync(settingsFile()).mode & 0o777).toBe(mode)
+  })
 
   it.skipIf(process.platform === 'win32')('보관본도 원본의 권한을 잇는다', () => {
     writeFileSync(settingsFile(), '{"terminal')
@@ -374,6 +384,18 @@ describe('저장한 파일', () => {
 
     expect(() => saveSettings({ language: 'ko' })).toThrow()
     expect(readRaw()).toEqual({ terminal: 'iterm' })
+  })
+
+  it('깨진 채 잠긴 파일도 잠금을 풀면 저장한다', () => {
+    writeFileSync(settingsFile(), '{"terminal')
+    chmodSync(settingsFile(), 0o444)
+    expect(() => saveSettings({ language: 'ko' })).toThrow()
+
+    chmodSync(settingsFile(), 0o644)
+    saveSettings({ language: 'ko' })
+
+    expect(readRaw()).toMatchObject({ language: 'ko' })
+    expect(otherFiles()).toHaveLength(1)
   })
 })
 

@@ -127,6 +127,8 @@ export function saveSettings(partial: Partial<AppSettings>): AppSettings {
 
 /** 이름을 내용에서 뽑아, 저장이 거듭 실패해도 같은 파일의 보관본이 쌓이지 않는다 */
 function keepCorrupt(path: string, bytes: Buffer): void {
+  // 잠긴 원본은 어차피 바꾸지 못한다. 먼저 멈추지 않으면 잠긴 보관본이 남아 잠금을 풀어도 저장이 막힌다
+  accessSync(path, constants.W_OK)
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
   const kept = join(dirname(path), `settings.corrupt-${digest}.json`)
   replaceFile(kept, bytes, statSync(path).mode)
@@ -150,15 +152,16 @@ function followLink(path: string): string {
  */
 function replaceFile(path: string, data: string | Buffer, newFileMode?: number): void {
   const existing = statSync(path, { throwIfNoEntry: false })
-  const mode = existing?.mode ?? newFileMode
+  const from = existing?.mode ?? newFileMode
+  const mode = from === undefined ? undefined : from & 0o777
   // 이름 바꾸기는 파일 권한을 보지 않는다. 읽기 전용으로 잠가 둔 파일이면 여기서 멈춘다
   if (existing) accessSync(path, constants.W_OK)
   // 앱이 둘 떠 있어도 서로의 임시 파일을 건드리지 않도록 pid 를 붙인다
   const temporary = `${path}.${process.pid}.tmp`
   try {
-    writeFileSync(temporary, data, { flush: true })
-    // 만들 때 주는 mode 는 umask 에 깎이므로 따로 맞춘다
-    if (mode !== undefined) chmodSync(temporary, mode & 0o777)
+    writeFileSync(temporary, data, { mode, flush: true })
+    // 만들 때 주는 mode 는 umask 에 깎이므로 다시 맞춘다
+    if (mode !== undefined) chmodSync(temporary, mode)
     renameWithRetry(temporary, path)
   } catch (error) {
     try {
