@@ -6,7 +6,7 @@ import icon from '../../resources/icon.png?asset'
 import { listProjects, listSessions, loadConversation } from './lib/sessions'
 import { initSearchIndex, searchSessions } from './lib/searchIndex'
 import { deleteSession, forkSession, resumeSession, revealSession } from './lib/actions'
-import { loadSettings, saveSettings } from './lib/settings'
+import { readSettings, saveSettings } from './lib/settings'
 import { listTerminals } from './lib/terminals'
 import { checkForUpdate } from './lib/updater'
 import {
@@ -27,7 +27,8 @@ import type {
 } from '../shared/types'
 
 function settingsInfo(): SettingsInfo {
-  return { settings: loadSettings(), terminals: listTerminals() }
+  const { settings, problem } = readSettings()
+  return { settings, problem, terminals: listTerminals() }
 }
 
 function registerIpcHandlers(): void {
@@ -80,9 +81,10 @@ function registerIpcHandlers(): void {
     popupChoice<SidebarSort>(event.sender, sortMenuItems(labels, current), at)
   )
   ipcMain.handle('settings:get', () => settingsInfo())
-  ipcMain.handle('settings:save', (_event, settings: Partial<AppSettings>) => {
-    saveSettings(settings && typeof settings === 'object' ? settings : {})
-    return settingsInfo()
+  ipcMain.handle('settings:save', (_event, partial: Partial<AppSettings>): SettingsInfo => {
+    // 다시 읽지 않는다. 방금 저장한 파일을 잠깐 못 읽으면 화면이 기본값으로 돌아간다
+    const settings = saveSettings(partial && typeof partial === 'object' ? partial : {})
+    return { settings, problem: null, terminals: listTerminals() }
   })
 }
 
