@@ -96,7 +96,7 @@ npm run build:linux   # Linux (AppImage, deb)
 - Reads Codex: `$CODEX_HOME/sessions/**/*.jsonl` (`~/.codex` by default)
 - Viewing is strictly read-only. Original files are never modified.
 - The only write to your original files is Claude deletion you explicitly request — and even that moves files to the Trash. Codex transcripts and state databases are never modified.
-- Settings are stored in the standard app data path (`userData/settings.json`).
+- Settings are stored in the standard app data path (`userData/settings.json`). If that file is damaged, the next save keeps the original next to it as `settings.corrupt-*.json`.
 - The content-search index lives at `userData/search-index.jsonl`. It holds only your prompts and the assistant's replies — never tool input or output — and never leaves your machine. Delete it and it rebuilds on the next launch.
 
 ## Known limitations

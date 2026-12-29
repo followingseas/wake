@@ -1,6 +1,7 @@
 import { createHash } from 'crypto'
 import {
   accessSync,
+  chmodSync,
   constants,
   lstatSync,
   mkdirSync,
@@ -12,7 +13,7 @@ import {
   statSync,
   writeFileSync
 } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { basename, dirname, isAbsolute, join, sep } from 'path'
 import { app } from 'electron'
 import { SIDEBAR_SORTS } from '../../shared/sidebarSort'
 import type { AppSettings } from '../../shared/types'
@@ -107,7 +108,10 @@ export function loadSettings(): AppSettings {
   return readSettings().settings
 }
 
-/** 저장하지 못하면 던진다. 그때 디스크의 설정 파일은 부르기 전 그대로다 */
+/**
+ * 저장하지 못하면 던진다. 그때 디스크의 설정 파일은 부르기 전 그대로다.
+ * 앱 둘이 같은 순간에 저장하면 나중 것만 남을 수 있다. 파일이 깨지지는 않는다.
+ */
 export function saveSettings(partial: Partial<AppSettings>): AppSettings {
   const current = readSettings()
   // 지금 값을 모르는 채로 쓰면 읽지 못했을 뿐인 설정이 기본값으로 덮인다
@@ -125,31 +129,36 @@ export function saveSettings(partial: Partial<AppSettings>): AppSettings {
 function keepCorrupt(path: string, bytes: Buffer): void {
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
   const kept = join(dirname(path), `settings.corrupt-${digest}.json`)
-  replaceFile(kept, bytes)
+  replaceFile(kept, bytes, statSync(path).mode)
   console.error('[settings] 깨진 설정 파일을 보관했다', kept)
 }
 
-/** 링크에 대고 이름을 바꾸면 링크가 일반 파일로 바뀐다. 가리키는 파일이 아직 없어도 그 자리를 준다 */
+/**
+ * 링크에 대고 이름을 바꾸면 링크가 일반 파일로 바뀐다. 가리키는 파일이 아직 없어도 그 자리를 준다.
+ * 폴더도 링크일 수 있어 '..' 을 문자열로 접으면 다른 곳이 나온다. 폴더의 실제 위치는 OS 에 묻는다.
+ */
 function followLink(path: string): string {
   if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return path
-  return followLink(resolve(realpathSync(dirname(path)), readlinkSync(path)))
+  const link = readlinkSync(path)
+  const target = isAbsolute(link) ? link : `${dirname(path)}${sep}${link}`
+  return followLink(join(realpathSync.native(dirname(target)), basename(target)))
 }
 
 /**
  * 임시 파일에 다 쓴 뒤 이름을 바꿔 끼운다. 도중에 죽거나 디스크가 가득 차도 path 에는
  * 이전 내용이나 새 내용 가운데 하나가 온전하게 남는다.
  */
-function replaceFile(path: string, data: string | Buffer): void {
+function replaceFile(path: string, data: string | Buffer, newFileMode?: number): void {
   const existing = statSync(path, { throwIfNoEntry: false })
+  const mode = existing?.mode ?? newFileMode
   // 이름 바꾸기는 파일 권한을 보지 않는다. 읽기 전용으로 잠가 둔 파일이면 여기서 멈춘다
   if (existing) accessSync(path, constants.W_OK)
   // 앱이 둘 떠 있어도 서로의 임시 파일을 건드리지 않도록 pid 를 붙인다
   const temporary = `${path}.${process.pid}.tmp`
   try {
-    writeFileSync(temporary, data, {
-      mode: existing ? existing.mode & 0o777 : 0o666,
-      flush: true
-    })
+    writeFileSync(temporary, data, { flush: true })
+    // 만들 때 주는 mode 는 umask 에 깎이므로 따로 맞춘다
+    if (mode !== undefined) chmodSync(temporary, mode & 0o777)
     renameWithRetry(temporary, path)
   } catch (error) {
     try {
