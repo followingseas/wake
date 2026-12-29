@@ -401,6 +401,24 @@ button {
   vertical-align: 1px;
 }
 
+/* ── 본문: 대화와 설정이 같은 자리를 쓴다 ─────────────────────── */
+.workspace {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace > * {
+  grid-area: 1 / 1;
+}
+
+/* display: none 이 아니라 visibility 로 감춘다. 레이아웃이 남아 있어야 설정에서 글자 크기를
+   바꿔도 스크롤 앵커링이 보던 메시지를 붙잡아 준다 */
+.workspace.is-settings-open > .conversation {
+  visibility: hidden;
+}
+
 /* ── 대화 영역 ───────────────────────────────────────────────── */
 .conversation {
   display: flex;
@@ -1279,19 +1297,99 @@ body.is-resizing {
   display: none;
 }
 
-.dialog--settings {
-  width: 420px;
+/* ── 설정 페인: 왼쪽 섹션 목록, 오른쪽 내용 ──────────────────── */
+.settings-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
 }
 
-.settings-section h3 {
-  font-size: 12.5px;
-  font-weight: 600;
-  margin-bottom: 4px;
+.settings-pane__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px 14px 24px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.settings-pane__header h1 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.settings-pane__body {
+  flex: 1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / 168px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--border-soft);
+}
+
+.settings-nav__item {
+  padding: 7px 10px;
+  border-left: 2px solid transparent;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text-2);
+}
+
+.settings-nav__item:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.settings-nav__item.is-active {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--text);
+}
+
+.settings-pane__content {
+  overflow-y: auto;
+  /* 아래 여백은 오른쪽 아래에 뜨는 업데이트 배너가 마지막 항목을 가리지 않게 한다 */
+  padding: 20px 28px 88px;
+}
+
+/* 창이 좁거나 사이드바를 넓히면 섹션 목록을 내용 위로 올린다 */
+@container (max-width: 560px) {
+  .settings-pane__header {
+    padding-right: 24px;
+  }
+
+  .settings-pane__body {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    padding: 8px 24px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .settings-nav__item {
+    border-left: none;
+  }
+
+  .settings-pane__content {
+    padding: 20px 24px 88px;
+  }
 }
 
 .settings-section__hint {
-  font-size: 12px;
-  color: var(--text-3);
+  font-size: 13px;
+  color: var(--text-2);
   margin-bottom: 12px;
 }
 
@@ -1398,17 +1496,14 @@ body.is-resizing {
 }
 
 /* ── 설정 고도화: 세그먼트·토글·업데이트 행·글자 크기 ─────────── */
-.dialog--settings {
-  width: 480px;
-  max-height: 82vh;
-  overflow-y: auto;
-}
-
 .settings-section {
-  margin-bottom: 22px;
+  max-width: 640px;
+  margin-bottom: 28px;
 }
 
-.settings-section > h3 {
+.settings-section h2 {
+  font-size: 12.5px;
+  font-weight: 600;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border-soft);
   margin-bottom: 10px;
@@ -1491,6 +1586,12 @@ body.is-resizing {
   opacity: 0;
   margin: 0;
   cursor: pointer;
+}
+
+/* 실제 입력은 투명해서 제 포커스 테두리가 보이지 않는다 */
+.toggle:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .toggle__knob {
