@@ -96,7 +96,7 @@ npm run build:linux   # Linux (AppImage, deb)
 - 같은 저장소의 Claude·Codex 세션은 함께 표시하며, 세션마다 제공자 배지를 표시합니다.
 - 대화 열람은 전 과정이 읽기 전용입니다. 원본 파일을 수정하지 않습니다.
 - 원본 파일에 가하는 유일한 쓰기 동작은 사용자가 명시적으로 요청한 Claude 세션 삭제이며, 파일을 휴지통으로 옮기는 방식입니다. Codex 기록·상태 DB는 수정하지 않습니다.
-- 설정은 OS 표준 앱 데이터 경로(`userData/settings.json`)에 저장됩니다.
+- 설정은 OS 표준 앱 데이터 경로(`userData/settings.json`)에 저장됩니다. 설정 파일이 손상되면 다음 저장 때 원본을 같은 폴더에 `settings.corrupt-*.json`으로 남깁니다.
 - 대화 내용 검색용 색인은 `userData/search-index.jsonl`에 저장됩니다. 사용자 발화와 응답 텍스트만 담고 도구 입출력은 담지 않으며, 기기 밖으로 나가지 않습니다. 파일을 지우면 다음 실행 때 다시 만들어집니다.
 
 ## 알려진 제한

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppSettings } from '../../shared/types'
 import { loadSettings, readSettings, saveSettings } from './settings'
 
 // vi.mock 은 import 위로 끌어올려지므로 팩토리가 볼 값도 같이 끌어올려야 한다
@@ -58,6 +59,15 @@ function otherFiles(): string[] {
 
 function systemError(code: string): NodeJS.ErrnoException {
   return Object.assign(new Error(`${code}: 끼워 넣은 실패`), { code })
+}
+
+/** 다음 쓰기가 앞부분만 쓰고 실패하게 한다 */
+function failHalfway(code: string): void {
+  const write = vi.mocked(writeFileSync).getMockImplementation()!
+  vi.mocked(writeFileSync).mockImplementationOnce((path, data, options) => {
+    write(path, String(data).slice(0, 5), options)
+    throw systemError(code)
+  })
 }
 
 let logged: ReturnType<typeof vi.spyOn>
@@ -194,11 +204,9 @@ describe('깨진 설정 파일', () => {
     expect(kept.sort()).toEqual(['{"a', '{"b'])
   })
 
-  it('보관하지 못하면 저장하지 않는다', () => {
+  it('보관하지 못하면 저장하지 않고, 쓰다 만 보관본도 남기지 않는다', () => {
     writeFileSync(settingsFile(), '{"terminal')
-    vi.mocked(writeFileSync).mockImplementationOnce(() => {
-      throw systemError('ENOSPC')
-    })
+    failHalfway('ENOSPC')
 
     expect(() => saveSettings({ language: 'en' })).toThrow('ENOSPC')
     expect(readFileSync(settingsFile(), 'utf8')).toBe('{"terminal')
@@ -257,11 +265,7 @@ describe('읽지 못한 설정 파일', () => {
 describe('저장 도중의 실패', () => {
   it('디스크가 가득 차면 이전 파일을 두고 임시 파일을 치운다', () => {
     writeRaw({ terminal: 'iterm' })
-    const write = vi.mocked(writeFileSync).getMockImplementation()!
-    vi.mocked(writeFileSync).mockImplementationOnce((path, data, options) => {
-      write(path, String(data).slice(0, 10), options)
-      throw systemError('ENOSPC')
-    })
+    failHalfway('ENOSPC')
 
     expect(() => saveSettings({ language: 'en' })).toThrow('ENOSPC')
     expect(readRaw()).toEqual({ terminal: 'iterm' })
@@ -272,9 +276,11 @@ describe('저장 도중의 실패', () => {
     '%s: 다른 프로그램이 잠깐 잡고 있으면 다시 시도해 저장한다',
     (code) => {
       writeRaw({ terminal: 'iterm' })
-      vi.mocked(renameSync).mockImplementationOnce(() => {
-        throw systemError(code)
-      })
+      for (let i = 0; i < 3; i++) {
+        vi.mocked(renameSync).mockImplementationOnce(() => {
+          throw systemError(code)
+        })
+      }
 
       saveSettings({ language: 'en' })
 
@@ -282,6 +288,16 @@ describe('저장 도중의 실패', () => {
       expect(otherFiles()).toEqual([])
     }
   )
+
+  it('기다려도 풀리지 않을 오류는 다시 시도하지 않는다', () => {
+    writeRaw({ terminal: 'iterm' })
+    vi.mocked(renameSync).mockImplementation(() => {
+      throw systemError('EIO')
+    })
+
+    expect(() => saveSettings({ language: 'en' })).toThrow('EIO')
+    expect(renameSync).toHaveBeenCalledTimes(1)
+  })
 
   it('이름을 끝내 바꾸지 못하면 이전 파일을 두고 임시 파일을 치운다', () => {
     writeRaw({ terminal: 'iterm' })
@@ -306,13 +322,50 @@ describe('저장한 파일', () => {
     expect(otherFiles()).toEqual([])
   })
 
-  it.skipIf(process.platform === 'win32')('파일 권한을 그대로 잇는다', () => {
-    writeRaw({ terminal: 'iterm' })
-    chmodSync(settingsFile(), 0o600)
+  it('모르는 값은 저장하지 않고, 돌려준 값이 다시 읽은 값과 같다', () => {
+    const saved = saveSettings({ fontScale: 'huge' } as unknown as Partial<AppSettings>)
 
+    expect(saved.fontScale).toBe('normal')
+    expect(readRaw()).toEqual(saved)
+  })
+
+  it('다 쓴 내용을 디스크에 내린 뒤에 이름을 바꾼다', () => {
     saveSettings({ language: 'ko' })
 
-    expect(statSync(settingsFile()).mode & 0o777).toBe(0o600)
+    const [, , options] = vi.mocked(writeFileSync).mock.calls[0]
+    expect(options).toMatchObject({ flush: true })
+    expect(vi.mocked(writeFileSync).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(renameSync).mock.invocationCallOrder[0]
+    )
+  })
+
+  it('앱이 둘 떠 있어도 겹치지 않는 임시 파일에 쓴다', () => {
+    saveSettings({ language: 'ko' })
+
+    const [temporary] = vi.mocked(renameSync).mock.calls[0]
+    expect(String(temporary).split('.')).toContain(String(process.pid))
+  })
+
+  // 664 는 흔한 umask(022)에 깎이는 권한이다
+  it.skipIf(process.platform === 'win32').each([0o600, 0o664])(
+    '파일 권한을 그대로 잇는다 (%o)',
+    (mode) => {
+      writeRaw({ terminal: 'iterm' })
+      chmodSync(settingsFile(), mode)
+
+      saveSettings({ language: 'ko' })
+
+      expect(statSync(settingsFile()).mode & 0o777).toBe(mode)
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')('보관본도 원본의 권한을 잇는다', () => {
+    writeFileSync(settingsFile(), '{"terminal')
+    chmodSync(settingsFile(), 0o600)
+
+    saveSettings({})
+
+    expect(statSync(join(userData.path, otherFiles()[0])).mode & 0o777).toBe(0o600)
   })
 
   it('읽기 전용으로 잠근 파일은 바꾸지 않는다', () => {
@@ -364,6 +417,27 @@ describe('심볼릭 링크로 된 설정 파일', () => {
     })
     expect(lstatSync(settingsFile()).isSymbolicLink()).toBe(true)
   })
+
+  // store/v1 을 가리키는 current 에서 한 칸 올라가면 옆 폴더가 아니라 store 다
+  it.each([true, false])(
+    "링크 폴더를 지나는 '..' 도 실제 위치에서 푼다 (대상 있음: %s)",
+    (exists) => {
+      mkdirSync(join(shared, 'store', 'v1'), { recursive: true })
+      symlinkSync(join(shared, 'store', 'v1'), join(userData.path, 'current'))
+      symlinkSync('current/../wake.json', settingsFile())
+      const target = join(shared, 'store', 'wake.json')
+      if (exists) writeFileSync(target, JSON.stringify({ terminal: 'iterm' }))
+
+      saveSettings({ language: 'ko' })
+
+      expect(JSON.parse(readFileSync(target, 'utf8'))).toMatchObject({
+        terminal: exists ? 'iterm' : 'auto',
+        language: 'ko'
+      })
+      expect(loadSettings().language).toBe('ko')
+      expect(readdirSync(userData.path).sort()).toEqual(['current', 'settings.json'])
+    }
+  )
 
   it('가리키는 파일이 없으면 기록하고, 저장할 때 그 자리에 만든다', () => {
     symlinkSync(join(shared, 'wake.json'), settingsFile())
