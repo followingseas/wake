@@ -9,13 +9,7 @@ import { deleteSession, forkSession, resumeSession, revealSession } from './lib/
 import { readSettings, saveSettings } from './lib/settings'
 import { listTerminals } from './lib/terminals'
 import { checkForUpdate, currentVersion } from './lib/updater'
-import {
-  checkViaAutoUpdater,
-  downloadUpdate,
-  initAutoUpdate,
-  installUpdate,
-  isAutoUpdateSupported
-} from './lib/autoUpdate'
+import { downloadUpdate, initAutoUpdate, installUpdate, takeUpdateState } from './lib/autoUpdate'
 import { popupChoice } from './lib/choiceMenu'
 import { sortMenuItems } from './lib/sortMenu'
 import type {
@@ -57,9 +51,8 @@ function registerIpcHandlers(): void {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
   })
   ipcMain.handle('app:version', () => currentVersion())
-  ipcMain.handle('update:check', (_event, force?: boolean) =>
-    isAutoUpdateSupported() ? checkViaAutoUpdater() : checkForUpdate(force === true)
-  )
+  ipcMain.handle('update:check', (_event, force?: boolean) => checkForUpdate(force === true))
+  ipcMain.handle('update:state', () => takeUpdateState())
   ipcMain.handle('update:download', () => downloadUpdate())
   ipcMain.handle('update:install', () => installUpdate())
   // 세션 우클릭 컨텍스트 메뉴 — 선택 결과('reveal'|'delete')를, 그냥 닫히면 null을 돌려준다
@@ -151,7 +144,7 @@ function createWindow(): void {
     }
   })
 
-  initAutoUpdate(mainWindow)
+  initAutoUpdate(mainWindow, createWindow)
   initSearchIndex(mainWindow)
 
   mainWindow.on('ready-to-show', () => {

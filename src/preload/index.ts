@@ -17,6 +17,7 @@ const api: SessionHistoryApi = {
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdate: (force) => ipcRenderer.invoke('update:check', force),
+  getUpdateState: () => ipcRenderer.invoke('update:state'),
   onUpdateEvent: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: UpdateEvent): void =>
       callback(payload)
