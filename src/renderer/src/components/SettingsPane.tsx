@@ -54,12 +54,11 @@ function Segmented<T extends string>({
   onChange: (value: T) => void
 }): ReactElement {
   return (
-    <div className="segmented" role="radiogroup">
+    <div className="segmented" role="group">
       {options.map((option) => (
         <button
           key={option.value}
-          role="radio"
-          aria-checked={option.value === value}
+          aria-pressed={option.value === value}
           className={`segmented__item${option.value === value ? ' is-active' : ''}`}
           onClick={() => onChange(option.value)}
         >
