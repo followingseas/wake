@@ -297,16 +297,14 @@ export default function App(): ReactElement {
       }
       if (event.key === 'Escape') {
         const target = escapeTarget({
-          overlayOpen: searchOpen || deleteTarget !== null,
+          searchOpen,
+          deleteOpen: deleteTarget !== null,
           settingsOpen: showSettings,
           inFilledFilter: event.target === searchRef.current && query !== ''
         })
-        if (target === 'overlay') {
-          setSearchOpen(false)
-          setDeleteTarget(null)
-        } else if (target === 'settings') {
-          setShowSettings(false)
-        }
+        if (target === 'search') setSearchOpen(false)
+        else if (target === 'delete') setDeleteTarget(null)
+        else if (target === 'settings') setShowSettings(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
