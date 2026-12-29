@@ -1,4 +1,5 @@
 import type { SidebarSort } from './sidebarSort'
+import type { UpdateBannerState } from './updateBanner'
 
 /** 세션을 만든 주체. 'agent'는 도구가 SDK로 띄운 헤드리스 세션이다. */
 export type SessionOrigin = 'user' | 'agent'
@@ -191,12 +192,26 @@ export interface UpdateInfo {
   error?: UpdateCheckError
 }
 
+/** install 은 파일을 받은 뒤의 실패다. 다시 받아도 같은 이유로 막힐 수 있다 */
+export type UpdateFailure = 'download' | 'install'
+
 export type UpdateEvent =
   /** 새 버전을 찾았다. 다운로드는 사용자가 승인해야 시작한다 */
   | { type: 'available'; version: string }
   | { type: 'downloading'; version: string; percent: number }
+  /** 다 받았지만 설치할 준비가 끝나지 않았다. macOS 에서만 온다 */
+  | { type: 'preparing'; version: string }
+  /** 재시작하면 설치된다 */
   | { type: 'ready'; version: string }
-  | { type: 'error'; message: string }
+  /** 사용자가 승인한 다운로드나 설치가 실패했다. 확인 실패는 여기로 오지 않고 UpdateInfo.error 로 간다 */
+  | { type: 'error'; stage: UpdateFailure; message: string }
+
+/** 새로 열거나 새로고침한 창이 이어받을 업데이트 상태 */
+export interface UpdateState {
+  banner: UpdateBannerState | null
+  /** 창이 없거나 새로고침하는 동안 나서 아직 알리지 못한 실패 */
+  missedFailure: UpdateFailure | null
+}
 
 export interface SearchSnippet {
   /** 매칭된 ConversationItem의 uuid */
@@ -278,6 +293,8 @@ export interface SessionHistoryApi {
    * force 는 릴리스 페이지로 안내하는 경로의 캐시만 건너뛴다. 자동 업데이트 경로에는 캐시가 없다
    */
   checkForUpdate: (force?: boolean) => Promise<UpdateInfo>
+  /** 이벤트를 듣기 시작한 뒤에 부른다. 부르기 전에는 이벤트가 오지 않는다 */
+  getUpdateState: () => Promise<UpdateState>
   onUpdateEvent: (callback: (event: UpdateEvent) => void) => () => void
   onOpenSettings: (callback: () => void) => () => void
   onSearchProgress: (callback: (progress: SearchProgress) => void) => () => void

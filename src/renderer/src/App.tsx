@@ -17,13 +17,15 @@ import type {
   SearchProgress,
   SearchResults,
   SessionMeta,
+  UpdateFailure,
   UpdateInfo
 } from '../../shared/types'
+import { failureToReport, nextBanner, type UpdateBannerState } from '../../shared/updateBanner'
 
 import { makeTranslate, resolveLanguage } from './i18n'
 import { DEFAULT_SETTINGS, PrefsContext, type Prefs } from './prefs'
 import { buildGroups, type SubGroup } from './lib/groups'
-import { isDownloadFailure, nextBanner, type UpdateBannerState } from './lib/updateBanner'
+import { createUpdateFeed } from './lib/updateFeed'
 import { shortcut } from './lib/platform'
 import { escapeTarget } from './lib/escape'
 import { Sidebar } from './components/Sidebar'
@@ -33,6 +35,11 @@ import { TopBar } from './components/TopBar'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { SettingsPane } from './components/SettingsPane'
 import { WakeMark } from './components/WakeMark'
+
+const FAILURE_TEXT = {
+  download: 'update.failed',
+  install: 'update.installFailed'
+} as const satisfies Record<UpdateFailure, string>
 
 export default function App(): ReactElement {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
@@ -166,14 +173,15 @@ export default function App(): ReactElement {
   )
 
   useEffect(() => {
-    // 새 버전 확인·진행·완료·실패가 전부 이 이벤트로 온다. 전이는 nextBanner 가 맡는다
-    const unsubscribe = window.api.onUpdateEvent((event) => {
+    // 새 버전 확인·진행·완료·실패가 이 이벤트로 온다. 전이는 nextBanner 가 맡는다
+    const feed = createUpdateFeed((event) => {
       const prev = updateRef.current
-      const next = nextBanner(prev, event)
-      // 승인하고 기다리던 다운로드가 끊긴 것은 조용히 넘기지 않는다
-      if (isDownloadFailure(prev, next)) showToast(translateRef.current('update.failed'))
-      applyUpdate(next)
+      // 승인하고 기다리던 업데이트가 끊긴 것은 조용히 넘기지 않는다
+      const failure = failureToReport(prev, event)
+      if (failure) showToast(translateRef.current(FAILURE_TEXT[failure]))
+      applyUpdate(nextBanner(prev, event))
     })
+    const unsubscribe = window.api.onUpdateEvent(feed.push)
     // 첫 그룹 자동 펼침이 설정에 좌우되므로 설정을 먼저 받고 프로젝트를 읽는다
     window.api.getSettings().then((info) => {
       setSettings(info.settings)
@@ -184,14 +192,28 @@ export default function App(): ReactElement {
           )
         )
       }
-      if (info.settings.checkUpdatesOnLaunch) {
-        window.api.checkForUpdate().then((updateInfo: UpdateInfo) => {
-          // auto 모드는 이벤트가 배너를 그리므로 링크 배너는 자동 업데이트를 못 쓰는 환경에서만 띄운다.
-          // 사용자가 요청한 확인이 아니므로 실패(updateInfo.error)는 알리지 않는다
-          if (updateInfo.hasUpdate && !updateInfo.auto && updateInfo.latestVersion) {
-            applyUpdate({ mode: 'link', version: updateInfo.latestVersion, url: updateInfo.url })
+      // 새로고침하거나 macOS 에서 창을 닫아도 업데이트는 이어진다. 다시 뜬 화면은 그 상태를 이어받는다
+      const resumed = window.api
+        .getUpdateState()
+        .then(({ banner, missedFailure }) => {
+          if (banner) applyUpdate(banner)
+          if (missedFailure) {
+            // translateRef 는 방금 받은 언어 설정을 아직 반영하지 않았을 수 있다
+            const translate = makeTranslate(resolveLanguage(info.settings.language))
+            showToast(translate(FAILURE_TEXT[missedFailure]))
           }
         })
+        .finally(feed.open)
+      if (info.settings.checkUpdatesOnLaunch) {
+        resumed
+          .then(() => window.api.checkForUpdate())
+          .then((updateInfo: UpdateInfo) => {
+            // auto 모드는 이벤트가 배너를 그리므로 링크 배너는 자동 업데이트를 못 쓰는 환경에서만 띄운다.
+            // 사용자가 요청한 확인이 아니므로 실패(updateInfo.error)는 알리지 않는다
+            if (updateInfo.hasUpdate && !updateInfo.auto && updateInfo.latestVersion) {
+              applyUpdate({ mode: 'link', version: updateInfo.latestVersion, url: updateInfo.url })
+            }
+          })
       }
       window.api
         .listProjects()
@@ -591,6 +613,7 @@ export default function App(): ReactElement {
               {update.mode === 'requested' && t('update.requested', { v: `v${update.version}` })}
               {update.mode === 'downloading' &&
                 t('update.downloading', { v: `v${update.version}`, p: update.percent })}
+              {update.mode === 'preparing' && t('update.preparing', { v: `v${update.version}` })}
               {update.mode === 'ready' && t('update.ready', { v: `v${update.version}` })}
             </span>
             {update.mode === 'link' && (
@@ -612,8 +635,8 @@ export default function App(): ReactElement {
                   const version = update.version
                   applyUpdate({ mode: 'requested', version })
                   window.api.downloadUpdate().catch(() => {
-                    // 'error' 이벤트가 이미 되돌렸으면 두 번 알리지 않는다. 취소처럼 이벤트가
-                    // 오지 않는 실패만 여기서 수습한다
+                    // 실패는 'error' 이벤트가 먼저 알리고 배너를 되돌린다. 이벤트 없이 거부되면
+                    // 배너가 승인 상태에 갇히므로 그때만 여기서 수습한다
                     if (updateRef.current?.mode !== 'requested') return
                     applyUpdate({ mode: 'available', version })
                     showToast(t('update.failed'))
