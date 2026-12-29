@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type ReactElement
 } from 'react'
+import { flushSync } from 'react-dom'
 import type {
   AppSettings,
   Conversation,
@@ -24,12 +25,13 @@ import { DEFAULT_SETTINGS, PrefsContext, type Prefs } from './prefs'
 import { buildGroups, type SubGroup } from './lib/groups'
 import { isDownloadFailure, nextBanner, type UpdateBannerState } from './lib/updateBanner'
 import { shortcut } from './lib/platform'
+import { escapeTarget } from './lib/escape'
 import { Sidebar } from './components/Sidebar'
 import { ConversationView } from './components/ConversationView'
 import { SearchPalette } from './components/SearchPalette'
 import { TopBar } from './components/TopBar'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import { SettingsDialog } from './components/SettingsDialog'
+import { SettingsPane } from './components/SettingsPane'
 import { WakeMark } from './components/WakeMark'
 
 export default function App(): ReactElement {
@@ -54,6 +56,7 @@ export default function App(): ReactElement {
   const searchRequestRef = useRef(0)
   const selectRequestRef = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  const settingsFocusRef = useRef<HTMLButtonElement>(null)
   const loadedProjects = useRef<Set<string>>(new Set())
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('wake:sidebarWidth'))
@@ -105,7 +108,7 @@ export default function App(): ReactElement {
       t,
       updateSettings: (partial) =>
         updateSettings(partial).catch((error) => {
-          // 설정 창은 결과를 기다리지 않는다. 여기서 알리지 않으면 눌러도 아무 일이 없는 것처럼 보인다
+          // 설정 화면은 결과를 기다리지 않는다. 여기서 알리지 않으면 눌러도 아무 일이 없는 것처럼 보인다
           console.error('[settings] 저장 실패', error)
           showToast(t('toast.settingsSaveFailed'))
         })
@@ -210,8 +213,20 @@ export default function App(): ReactElement {
     return unsubscribe
   }, [applyUpdate, loadSessions, showToast])
 
+  const openSettings = useCallback(() => {
+    // 위에 떠 있던 것을 남기면 그 뒤에서 설정이 열려 포커스만 빼앗긴다. 설정과 한 번에 반영하면
+    // 대화가 먼저 가려져 팔레트가 그 안으로 포커스를 돌려주지 못하므로 따로 닫는다
+    flushSync(() => {
+      setSearchOpen(false)
+      setDeleteTarget(null)
+    })
+    setShowSettings(true)
+    // 이미 열려 있으면 새로 뜨지 않으므로 포커스만 페인으로 옮긴다
+    settingsFocusRef.current?.focus()
+  }, [])
+
   // 애플리케이션 메뉴(wake > 설정…)에서 설정 열기
-  useEffect(() => window.api.onOpenSettings(() => setShowSettings(true)), [])
+  useEffect(() => window.api.onOpenSettings(openSettings), [openSettings])
 
   useEffect(() => window.api.onSearchProgress(setSearchProgress), [])
 
@@ -278,17 +293,25 @@ export default function App(): ReactElement {
       }
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault()
-        setShowSettings(true)
+        openSettings()
       }
       if (event.key === 'Escape') {
-        setShowSettings(false)
-        setDeleteTarget(null)
-        setSearchOpen(false)
+        const target = escapeTarget({
+          overlayOpen: searchOpen || deleteTarget !== null,
+          settingsOpen: showSettings,
+          inFilledFilter: event.target === searchRef.current && query !== ''
+        })
+        if (target === 'overlay') {
+          setSearchOpen(false)
+          setDeleteTarget(null)
+        } else if (target === 'settings') {
+          setShowSettings(false)
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [openContentSearch])
+  }, [openContentSearch, openSettings, searchOpen, deleteTarget, showSettings, query])
 
   // key 는 그룹 id 이거나 하위 항목 id 다. 한 항목에 프로젝트가 여럿일 수 있어 읽을 대상을 따로 받는다
   const toggleExpanded = useCallback(
@@ -311,6 +334,7 @@ export default function App(): ReactElement {
       // 두 세션을 빠르게 연달아 고르면 로드가 역순으로 끝날 수 있다. 그때 늦게 온
       // 대화가 헤더와 다른 세션의 본문을 그리지 않도록 마지막 선택만 반영한다
       const requestId = ++selectRequestRef.current
+      setShowSettings(false)
       setSelected(session)
       setConversation(null)
       setHighlightRef(highlight)
@@ -498,36 +522,47 @@ export default function App(): ReactElement {
           searchRef={searchRef}
           onQueryChange={setQuery}
           onToggle={toggleExpanded}
-          onSelectSession={selectSession}
+          onSelectSession={(session) => {
+            // 설정에 가려진 대화를 다시 고르면 돌아가기만 한다. 새로 읽으면 보던 위치를 잃는다
+            const covered = showSettings && conversation && session.filePath === selected?.filePath
+            if (covered) setShowSettings(false)
+            else selectSession(session)
+          }}
           onSessionMenu={openSessionMenu}
           onSortMenu={openSortMenu}
           onResizeStart={startSidebarResize}
         />
-        {selected ? (
-          <ConversationView
-            session={selected}
-            project={selectedProject}
-            conversation={conversation}
-            loading={loadingConversation}
-            highlightRef={highlightRef}
-            onResume={() => runAction('resume')}
-            onFork={() => runAction('fork')}
-            onDelete={() => setDeleteTarget(selected)}
-            onReveal={() => window.api.revealSession(selected.filePath)}
-          />
-        ) : (
-          <main className="conversation conversation--empty">
-            <div className="empty-state">
-              <div className="empty-state__mark">
-                <WakeMark size={84} />
+        {/* 설정은 대화를 가리기만 한다. 대화를 걷어내면 보던 위치와 펼쳐 둔 항목이 사라진다 */}
+        <div className={`workspace${showSettings ? ' is-settings-open' : ''}`}>
+          {selected ? (
+            <ConversationView
+              session={selected}
+              project={selectedProject}
+              conversation={conversation}
+              loading={loadingConversation}
+              highlightRef={highlightRef}
+              onResume={() => runAction('resume')}
+              onFork={() => runAction('fork')}
+              onDelete={() => setDeleteTarget(selected)}
+              onReveal={() => window.api.revealSession(selected.filePath)}
+            />
+          ) : (
+            <main className="conversation conversation--empty">
+              <div className="empty-state">
+                <div className="empty-state__mark">
+                  <WakeMark size={84} />
+                </div>
+                <p>{t('empty.title')}</p>
+                <p className="empty-state__hint">
+                  {t('empty.hint', { find: shortcut('F'), search: shortcut('K') })}
+                </p>
               </div>
-              <p>{t('empty.title')}</p>
-              <p className="empty-state__hint">
-                {t('empty.hint', { find: shortcut('F'), search: shortcut('K') })}
-              </p>
-            </div>
-          </main>
-        )}
+            </main>
+          )}
+          {showSettings && (
+            <SettingsPane focusRef={settingsFocusRef} onClose={() => setShowSettings(false)} />
+          )}
+        </div>
         {searchOpen && (
           <SearchPalette
             query={searchQuery}
@@ -549,7 +584,6 @@ export default function App(): ReactElement {
             onCancel={() => setDeleteTarget(null)}
           />
         )}
-        {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
         {update && update.mode !== 'dismissed' && (
           <div className="update-banner" role="status">
             <span className="update-banner__text">
