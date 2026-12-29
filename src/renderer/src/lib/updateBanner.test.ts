@@ -23,8 +23,8 @@ describe('nextBanner', () => {
     expect(nextBanner(downloading, { type: 'ready', version: '0.9.1' })).toEqual(ready)
   })
 
-  // 업데이트 확인은 설정 창을 열 때마다 돌고, electron-updater 는 그때마다 update-available 을
-  // 다시 방출한다. 이미 진행한 상태가 승인 단계로 되돌아가면 사용자가 처음부터 다시 받게 된다
+  // 업데이트 확인은 앱을 켤 때와 "지금 확인"을 누를 때마다 돌고, electron-updater 는 그때마다
+  // update-available 을 다시 방출한다. 이미 진행한 상태가 승인 단계로 되돌아가면 사용자가 처음부터 다시 받게 된다
   it('받고 있는 버전을 다시 알려와도 진행률을 유지한다', () => {
     expect(nextBanner(downloading, { type: 'available', version: '0.9.1' })).toEqual(downloading)
   })

@@ -260,6 +260,13 @@ export interface SessionHistoryApi {
   openExternal: (url: string) => Promise<void>
   getSettings: () => Promise<SettingsInfo>
   saveSettings: (settings: Partial<AppSettings>) => Promise<SettingsInfo>
+  /** 지금 버전만 돌려준다. 업데이트를 확인하지 않는다 */
+  getVersion: () => Promise<string>
+  /**
+   * 새 버전이 있는지 네트워크로 확인한다. 자동 업데이트를 쓰는 환경에서는 새 버전을 찾으면
+   * update:event 로 배너도 띄우므로, 값만 읽으려고 부르지 않는다.
+   * force 는 릴리스 페이지로 안내하는 경로의 캐시만 건너뛴다. 자동 업데이트 경로에는 캐시가 없다
+   */
   checkForUpdate: (force?: boolean) => Promise<UpdateInfo>
   onUpdateEvent: (callback: (event: UpdateEvent) => void) => () => void
   onOpenSettings: (callback: () => void) => () => void

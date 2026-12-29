@@ -8,12 +8,19 @@ const RELEASES_PAGE = 'https://github.com/followingseas/wake/releases/latest'
 
 let cached: UpdateInfo | null = null
 
+/** 지금 버전만 알면 될 때 쓴다. 업데이트 확인과 달리 네트워크를 쓰지 않는다 */
+export function currentVersion(): string {
+  if (app.isPackaged) return app.getVersion()
+  // CHV_FAKE_VERSION: 개발 중 업데이트 안내를 띄워 볼 때 쓰는 가짜 버전
+  return process.env.CHV_FAKE_VERSION ?? app.getVersion()
+}
+
 export async function checkForUpdate(force = false): Promise<UpdateInfo> {
   if (cached && !force) return cached
 
-  const currentVersion = process.env.CHV_FAKE_VERSION ?? app.getVersion()
+  const installed = currentVersion()
   const noUpdate: UpdateInfo = {
-    currentVersion,
+    currentVersion: installed,
     latestVersion: null,
     hasUpdate: false,
     url: RELEASES_PAGE,
@@ -31,9 +38,9 @@ export async function checkForUpdate(force = false): Promise<UpdateInfo> {
 
     const latestVersion = release.tag_name.replace(/^v/, '')
     cached = {
-      currentVersion,
+      currentVersion: installed,
       latestVersion,
-      hasUpdate: isNewer(latestVersion, currentVersion),
+      hasUpdate: isNewer(latestVersion, installed),
       url: release.html_url ?? RELEASES_PAGE,
       auto: false
     }

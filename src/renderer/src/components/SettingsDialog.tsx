@@ -84,7 +84,7 @@ export function SettingsDialog({ onClose }: Props): ReactElement {
 
   useEffect(() => {
     window.api.getSettings().then((info) => setTerminals(info.terminals))
-    window.api.checkForUpdate().then((info) => setVersion(info.currentVersion))
+    window.api.getVersion().then(setVersion)
   }, [])
 
   const set = (partial: Partial<AppSettings>): void => {
