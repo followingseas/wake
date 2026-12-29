@@ -162,8 +162,13 @@ export interface AppSettings {
   checkUpdatesOnLaunch: boolean
 }
 
+/** corrupt: 내용이 깨졌다. 다음 저장 때 원본을 옆에 보관한다. unreadable: 읽지 못했다. 읽힐 때까지 저장을 거부한다 */
+export type SettingsProblem = 'corrupt' | 'unreadable'
+
 export interface SettingsInfo {
   settings: AppSettings
+  /** null이 아니면 settings는 파일의 값이 아니라 기본값이다 */
+  problem: SettingsProblem | null
   terminals: TerminalOption[]
 }
 

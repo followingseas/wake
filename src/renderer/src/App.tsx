@@ -93,15 +93,25 @@ export default function App(): ReactElement {
     setSettings(info.settings)
   }, [])
 
-  const prefs = useMemo<Prefs>(
-    () => ({ settings, lang, t, updateSettings }),
-    [settings, lang, t, updateSettings]
-  )
-
   const showToast = useCallback((message: string) => {
     setToast(message)
     window.setTimeout(() => setToast(null), 2600)
   }, [])
+
+  const prefs = useMemo<Prefs>(
+    () => ({
+      settings,
+      lang,
+      t,
+      updateSettings: (partial) =>
+        updateSettings(partial).catch((error) => {
+          // 설정 창은 결과를 기다리지 않는다. 여기서 알리지 않으면 눌러도 아무 일이 없는 것처럼 보인다
+          console.error('[settings] 저장 실패', error)
+          showToast(t('toast.settingsSaveFailed'))
+        })
+    }),
+    [settings, lang, t, updateSettings, showToast]
+  )
 
   // 언어가 바뀌어도 loadSessions 가 새로 만들어지지 않게 한다. 시작 효과가 이 함수에 묶여 있어
   // 함수가 바뀌면 프로젝트를 처음부터 다시 읽는다
@@ -164,6 +174,13 @@ export default function App(): ReactElement {
     // 첫 그룹 자동 펼침이 설정에 좌우되므로 설정을 먼저 받고 프로젝트를 읽는다
     window.api.getSettings().then((info) => {
       setSettings(info.settings)
+      if (info.problem) {
+        showToast(
+          translateRef.current(
+            info.problem === 'corrupt' ? 'toast.settingsCorrupt' : 'toast.settingsUnreadable'
+          )
+        )
+      }
       if (info.settings.checkUpdatesOnLaunch) {
         window.api.checkForUpdate().then((updateInfo: UpdateInfo) => {
           // auto 모드는 이벤트가 배너를 그리므로 링크 배너는 legacy(dev) 경로에서만 띄운다
