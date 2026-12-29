@@ -8,7 +8,7 @@ import { initSearchIndex, searchSessions } from './lib/searchIndex'
 import { deleteSession, forkSession, resumeSession, revealSession } from './lib/actions'
 import { readSettings, saveSettings } from './lib/settings'
 import { listTerminals } from './lib/terminals'
-import { checkForUpdate } from './lib/updater'
+import { checkForUpdate, currentVersion } from './lib/updater'
 import {
   checkViaAutoUpdater,
   downloadUpdate,
@@ -56,6 +56,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('shell:openExternal', (_event, url: string) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
   })
+  ipcMain.handle('app:version', () => currentVersion())
   ipcMain.handle('update:check', (_event, force?: boolean) =>
     isAutoUpdateSupported() ? checkViaAutoUpdater() : checkForUpdate(force === true)
   )
