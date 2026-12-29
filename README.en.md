@@ -87,7 +87,7 @@ npm run build:linux   # Linux (AppImage, deb)
 | Resume / Fork | **Resume in terminal** / **Open as fork** buttons in the header |
 | Narrow the list | `⌘F` — matches session titles, first prompts, and folder names |
 | Search contents | `⌘K` — search field up top; `↑↓` to move, `↵` to open |
-| Settings | `⌘,` or the ⚙ button — language, terminal, text size, updates |
+| Settings | `⌘,` or **Settings…** in the menu — language, terminal, text size, updates |
 | Delete Claude session | **Delete** button → confirm → moved to Trash |
 
 ## How your data is handled
